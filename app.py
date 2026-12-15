@@ -133,15 +133,19 @@ def handle_customer_inquiry(user_id: str, text: str) -> None:
     inquiry_id = "Q" + now.strftime("%m%d-%H%M%S")
     name = get_display_name(user_id)
 
-    # 1) 轉到企業微信詢價群（不含客戶名稱，個資遮蔽）
-    wecom_ok = wecom_send(
-        f"【詢價 {inquiry_id}】\n"
-        f"{mask_personal_info(text)}\n"
-        f"—— 回覆時請附上單號 {inquiry_id}"
-    )
+    masked = mask_personal_info(text)
+
+    # 1) 有設定企業微信才自動推送；沒設定就留給排程轉到個人微信群
+    if WECOM_WEBHOOK_URL:
+        wecom_ok = wecom_send(
+            f"【詢價 {inquiry_id}】\n{masked}\n—— 回覆時請附上單號 {inquiry_id}"
+        )
+        status = "已轉微信群" if wecom_ok else "⚠️ 轉微信群失敗，請手動處理"
+    else:
+        wecom_ok = False
+        status = "待轉微信"
 
     # 2) 在 LINE 紀錄群組留紀錄（含客戶名稱，方便對單）
-    status = "已轉微信群" if wecom_ok else "⚠️ 轉微信群失敗，請手動處理"
     if LINE_LOG_GROUP_ID:
         line_push(
             LINE_LOG_GROUP_ID,
@@ -149,6 +153,7 @@ def handle_customer_inquiry(user_id: str, text: str) -> None:
             f"時間：{now:%Y/%m/%d %H:%M}\n"
             f"客戶：{name}\n"
             f"內容：{text}\n"
+            f"轉微信用：{masked}\n"
             f"狀態：{status}",
         )
     else:
