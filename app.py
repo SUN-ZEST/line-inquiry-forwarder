@@ -21,10 +21,10 @@ import requests
 from flask import Flask, abort, request
 
 # ---------- 設定（環境變數） ----------
-CHANNEL_SECRET = os.environ.get("LINE_CHANNEL_SECRET", "")
-CHANNEL_TOKEN = os.environ.get("LINE_CHANNEL_ACCESS_TOKEN", "")
-LINE_LOG_GROUP_ID = os.environ.get("LINE_LOG_GROUP_ID", "")
-WECOM_WEBHOOK_URL = os.environ.get("WECOM_WEBHOOK_URL", "")
+CHANNEL_SECRET = os.environ.get("LINE_CHANNEL_SECRET", "").strip()
+CHANNEL_TOKEN = os.environ.get("LINE_CHANNEL_ACCESS_TOKEN", "").strip()
+LINE_LOG_GROUP_ID = os.environ.get("LINE_LOG_GROUP_ID", "").strip()
+WECOM_WEBHOOK_URL = os.environ.get("WECOM_WEBHOOK_URL", "").strip()
 
 DEFAULT_KEYWORDS = "多少,價格,價錢,報價,幾錢,怎麼賣,怎麼算,售價,批價,批發價,單價,price,how much"
 KEYWORDS = [
@@ -191,6 +191,11 @@ def handle_event(event: dict) -> None:
 def callback():
     body = request.get_data()
     if not verify_signature(body, request.headers.get("X-Line-Signature", "")):
+        if not CHANNEL_SECRET:
+            log.error("簽章驗證失敗：Render 沒有讀到 LINE_CHANNEL_SECRET（名稱打錯或沒存）")
+        else:
+            log.error("簽章驗證失敗：LINE_CHANNEL_SECRET 跟這個 LINE 帳號對不上（目前長度 %d，正確應為 32）",
+                      len(CHANNEL_SECRET))
         abort(400)
     for event in (request.get_json(silent=True) or {}).get("events", []):
         try:
@@ -202,7 +207,20 @@ def callback():
 
 @app.get("/")
 def health():
-    return "LINE 詢價轉發程式運作中"
+    # 只顯示「有沒有設定、長度」，不會露出金鑰內容
+    def state(v, expect=None):
+        if not v:
+            return "❌ 沒有設定"
+        if expect and len(v) != expect:
+            return f"⚠️ 有設定，但長度 {len(v)}（應為 {expect}）"
+        return f"✅ 已設定（長度 {len(v)}）"
+
+    return (
+        "LINE 詢價轉發程式運作中<br><br>"
+        f"LINE_CHANNEL_SECRET：{state(CHANNEL_SECRET.strip(), 32)}<br>"
+        f"LINE_CHANNEL_ACCESS_TOKEN：{state(CHANNEL_TOKEN)}<br>"
+        f"LINE_LOG_GROUP_ID：{state(LINE_LOG_GROUP_ID)}"
+    )
 
 
 if __name__ == "__main__":
